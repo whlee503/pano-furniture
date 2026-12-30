@@ -1,4 +1,5 @@
 import { MathUtils, type PerspectiveCamera } from 'three'
+import { lookSpeed } from './config'
 
 const MAX_PITCH = MathUtils.degToRad(85)
 const TAP_DISTANCE = 5
@@ -60,9 +61,9 @@ export class LookControls {
     this.lastX = event.clientX
     this.lastY = event.clientY
     this.moved += Math.hypot(dx, dy)
-    // 화면 가운데에서 잡은 지점이 포인터를 따라오는 비율
+    // 시야각이 좁을수록 천천히 돌아 화면에서 느끼는 속도가 같다
     const radiansPerPixel =
-      (2 * Math.tan(MathUtils.degToRad(this.camera.fov) / 2)) / this.element.clientHeight
+      (lookSpeed * 2 * Math.tan(MathUtils.degToRad(this.camera.fov) / 2)) / this.element.clientHeight
     this.set(this.yaw + dx * radiansPerPixel, this.pitch + dy * radiansPerPixel)
   }
 

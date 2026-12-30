@@ -97,9 +97,12 @@ export const sun = {
 
 /** 세로 시야각 (도). 세로 화면에서는 좌우가 너무 좁아지지 않게 더 넓게 잡는다 */
 export const fov = {
-  landscapeDeg: 50,
+  landscapeDeg: 64,
   portraitDeg: 70,
 }
+
+/** 둘러보는 속도. 1이면 화면 가운데에서 잡은 지점이 포인터를 그대로 따라온다 */
+export const lookSpeed = 1.6
 
 /** 처음 바라보는 방향 (도) */
 export const initialView = {

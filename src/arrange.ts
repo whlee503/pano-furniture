@@ -9,9 +9,15 @@ import {
   type PerspectiveCamera,
 } from 'three'
 import { isFree } from './floor'
-import type { Furniture } from './furniture'
+import type { Furniture, Placement } from './furniture'
 
-/** 가구를 골라 바닥 위에서 옮긴다. 가구를 잡지 않은 포인터는 둘러보기가 쓴다. */
+/** 끈 거리(px)를 회전(도)으로 바꾸는 비율 */
+const DEGREES_PER_PIXEL = 0.5
+
+/**
+ * 가구를 골라 바닥 위에서 옮기고 돌린다. 왼쪽 버튼이나 손가락은 이동, 오른쪽이나 가운데 버튼은 회전.
+ * 가구를 잡지 않은 포인터는 둘러보기가 쓴다.
+ */
 export class Arrange {
   selected: Furniture | null = null
   /** 고른 가구를 둘러싼 바닥 선 */
@@ -20,6 +26,8 @@ export class Arrange {
     new LineBasicMaterial({ color: 0xffffff, toneMapped: false }),
   )
   onSelect?: (item: Furniture | null) => void
+  /** 고른 가구의 위치나 회전이 바뀌었을 때 */
+  onEdit?: () => void
 
   private readonly camera: PerspectiveCamera
   private readonly element: HTMLElement
@@ -30,6 +38,8 @@ export class Arrange {
   /** 잡은 점에서 가구 원점까지 */
   private readonly offset = new Vector3()
   private pointerId: number | null = null
+  /** 돌리는 중이면 시작할 때의 상태 */
+  private turning: { clientX: number; placement: Placement } | null = null
 
   constructor(
     camera: PerspectiveCamera,
@@ -42,6 +52,8 @@ export class Arrange {
     this.items = items
     this.onChange = onChange
     this.outline.visible = false
+    element.addEventListener('pointerdown', this.handleTurnStart)
+    element.addEventListener('contextmenu', (event) => event.preventDefault())
     element.addEventListener('pointermove', this.handleMove)
     element.addEventListener('pointerup', this.handleEnd)
     element.addEventListener('pointercancel', this.handleEnd)
@@ -50,20 +62,13 @@ export class Arrange {
   /** 포인터 아래에 가구가 있으면 잡고 true를 돌려준다. */
   grab(event: PointerEvent) {
     if (this.pointerId !== null) return true
-    this.aim(event)
-    const [hit] = this.raycaster.intersectObjects(this.items)
-    if (!hit) return false
-    const item = this.items.find((candidate) => {
-      let found = false
-      candidate.traverse((object) => (found ||= object === hit.object))
-      return found
-    })!
+    const picked = this.pick(event)
+    if (!picked) return false
+    const { item, point } = picked
     // 바닥과 나란하고 잡은 점을 지나는 평면. 잡은 점이 포인터를 그대로 따라온다
-    this.plane.constant = -hit.point.y
-    this.offset.copy(item.position).sub(hit.point)
-    this.pointerId = event.pointerId
-    this.element.setPointerCapture(event.pointerId)
-    this.select(item)
+    this.plane.constant = -point.y
+    this.offset.copy(item.position).sub(point)
+    this.capture(event, item)
     return true
   }
 
@@ -82,6 +87,47 @@ export class Arrange {
     this.refresh()
   }
 
+  private pick(event: PointerEvent) {
+    this.aim(event)
+    const [hit] = this.raycaster.intersectObjects(this.items)
+    if (!hit) return null
+    const item = this.items.find((candidate) => {
+      let found = false
+      candidate.traverse((object) => (found ||= object === hit.object))
+      return found
+    })!
+    return { item, point: hit.point }
+  }
+
+  private capture(event: PointerEvent, item: Furniture) {
+    this.pointerId = event.pointerId
+    this.element.setPointerCapture(event.pointerId)
+    this.select(item)
+  }
+
+  private handleTurnStart = (event: PointerEvent) => {
+    if (event.button !== 1 && event.button !== 2) return
+    // 가운데 버튼의 자동 스크롤을 막는다
+    event.preventDefault()
+    if (this.pointerId !== null) return
+    const picked = this.pick(event)
+    if (!picked) return
+    this.turning = { clientX: event.clientX, placement: picked.item.placement }
+    this.capture(event, picked.item)
+  }
+
+  private turn(item: Furniture, clientX: number) {
+    const start = this.turning!
+    const before = item.placement
+    const rotationDeg = start.placement.rotationDeg + (clientX - start.clientX) * DEGREES_PER_PIXEL
+    this.change(
+      item,
+      // 항상 처음 자리에서 돌려, 벽에 밀려난 만큼이 쌓이지 않게 한다
+      () => (item.placement = { ...start.placement, rotationDeg }),
+      () => (item.placement = before),
+    )
+  }
+
   private aim(event: PointerEvent) {
     const rect = this.element.getBoundingClientRect()
     this.raycaster.setFromCamera(
@@ -96,6 +142,10 @@ export class Arrange {
   private handleMove = (event: PointerEvent) => {
     const item = this.selected
     if (event.pointerId !== this.pointerId || !item) return
+    if (this.turning) {
+      this.turn(item, event.clientX)
+      return
+    }
     this.aim(event)
     const point = this.raycaster.ray.intersectPlane(this.plane, new Vector3())
     if (!point) return
@@ -118,7 +168,9 @@ export class Arrange {
   }
 
   private handleEnd = (event: PointerEvent) => {
-    if (event.pointerId === this.pointerId) this.pointerId = null
+    if (event.pointerId !== this.pointerId) return
+    this.pointerId = null
+    this.turning = null
   }
 
   private fits(item: Furniture) {
@@ -148,6 +200,7 @@ export class Arrange {
       // 처음 위치로 계산한 경계를 계속 쓰면 화면 밖으로 판단해 그리지 않을 수 있다
       this.outline.geometry.computeBoundingSphere()
     }
+    this.onEdit?.()
     this.onChange()
   }
 }

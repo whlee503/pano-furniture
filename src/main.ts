@@ -14,6 +14,7 @@ import { Arrange } from './arrange'
 import { chair, fov, initialView, room, table } from './config'
 import { Furniture, Table } from './furniture'
 import { LookControls } from './lookControls'
+import { FloorGrid } from './grid'
 import { createPanel } from './panel'
 import { Sky } from './sky'
 import { Sunlight } from './sunlight'
@@ -29,13 +30,18 @@ renderer.toneMappingExposure = 1
 renderer.outputColorSpace = SRGBColorSpace
 renderer.shadowMap.enabled = true
 
+const gridButton = document.querySelector<HTMLButtonElement>('#grid')!
+const fovText = document.querySelector<HTMLElement>('#fov')!
+
 const scene = new Scene()
 const camera = new PerspectiveCamera(fov.landscapeDeg, 1, 0.05, 100)
 const sky = new Sky()
 const sunlight = new Sunlight()
 const armchair = new Furniture('의자', chair.placement)
 const items = [armchair, new Table('테이블', table.placement, table.size)]
-scene.add(sky, sunlight, ...items)
+const grid = new FloorGrid()
+grid.visible = false
+scene.add(sky, sunlight, grid, ...items)
 
 let renderRequested = false
 /** 바뀐 것이 있을 때만 다음 프레임에 한 번 그린다. */
@@ -58,6 +64,8 @@ function apply() {
   sunlight.update()
   camera.fov = camera.aspect < 1 ? fov.portraitDeg : fov.landscapeDeg
   camera.updateProjectionMatrix()
+  fovText.textContent = `세로 시야각 ${camera.fov}°`
+  gridButton.setAttribute('aria-pressed', String(grid.visible))
   requestRender()
 }
 
@@ -78,6 +86,28 @@ scene.add(arrange.outline)
 createPanel(document.querySelector<HTMLElement>('#panel')!, arrange)
 controls.intercept = (event) => arrange.grab(event)
 controls.onTap = () => arrange.select(null)
+
+function toggleGrid() {
+  grid.visible = !grid.visible
+  apply()
+}
+gridButton.addEventListener('click', toggleGrid)
+addEventListener('keydown', (event) => {
+  if (event.code === 'KeyG' && !event.repeat && !event.ctrlKey && !event.metaKey) toggleGrid()
+})
+
+/** 휠로 세로 시야각을 바꾼다. 가로 화면과 세로 화면의 값은 따로 둔다. */
+canvas.addEventListener(
+  'wheel',
+  (event) => {
+    event.preventDefault()
+    if (event.deltaY === 0) return
+    const key = camera.aspect < 1 ? 'portraitDeg' : 'landscapeDeg'
+    fov[key] = MathUtils.clamp(fov[key] + Math.sign(event.deltaY) * 2, 20, 90)
+    apply()
+  },
+  { passive: false },
+)
 
 new ResizeObserver(resize).observe(canvas)
 apply()
@@ -123,7 +153,8 @@ async function loadChair() {
 const params = new URLSearchParams(location.search)
 if (params.has('debug')) {
   const { createDebug } = await import('./debug')
-  const debug = createDebug({ scene, camera, canvas, room, items, fov, sunlight, apply })
+  grid.visible = true
+  const debug = createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply })
   controls.onTap = (event) => {
     arrange.select(null)
     debug.measure(event.clientX, event.clientY, event.shiftKey)

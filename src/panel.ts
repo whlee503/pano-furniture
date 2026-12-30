@@ -10,6 +10,10 @@ const tableRows: { key: keyof TableSize; name: string; min: number; max: number;
 
 /** 고른 가구의 회전과 치수를 바꾸는 패널. */
 export function createPanel(element: HTMLElement, arrange: Arrange) {
+  /** 슬라이더를 실제 값에 맞추는 함수들 */
+  let syncs: (() => void)[] = []
+  arrange.onEdit = () => syncs.forEach((sync) => sync())
+
   function addSlider(
     name: string,
     range: { min: number; max: number; step: number },
@@ -26,19 +30,23 @@ export function createPanel(element: HTMLElement, arrange: Arrange) {
     input.min = String(range.min)
     input.max = String(range.max)
     input.step = String(range.step)
-    input.value = String(read())
-    output.textContent = format(read())
+    const sync = () => {
+      input.value = String(read())
+      output.textContent = format(read())
+    }
+    sync()
+    syncs.push(sync)
     input.addEventListener('input', () => {
       write(Number(input.value))
       // 놓을 수 없어 되돌려졌을 수 있으므로 실제 값을 다시 읽는다
-      input.value = String(read())
-      output.textContent = format(read())
+      sync()
     })
     label.append(title, input, output)
     element.append(label)
   }
 
   arrange.onSelect = (item: Furniture | null) => {
+    syncs = []
     element.replaceChildren()
     element.hidden = item === null
     if (!item) return
@@ -49,7 +57,7 @@ export function createPanel(element: HTMLElement, arrange: Arrange) {
 
     addSlider(
       '회전',
-      { min: 0, max: 360, step: 1 },
+      { min: 0, max: 359, step: 1 },
       () => ((Math.round(item.placement.rotationDeg) % 360) + 360) % 360,
       (rotationDeg) => {
         const before = item.placement

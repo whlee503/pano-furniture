@@ -1,16 +1,12 @@
 import {
   BufferGeometry,
-  Float32BufferAttribute,
-  Group,
   LineBasicMaterial,
-  LineLoop,
   LineSegments,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Plane,
-  PlaneGeometry,
   Raycaster,
   SphereGeometry,
   Vector2,
@@ -20,11 +16,9 @@ import {
 } from 'three'
 import GUI from 'three/addons/libs/lil-gui.module.min.js'
 import { floorAreas, sun, type fov, type room } from './config'
-import { floorOutline } from './floor'
 import type { Furniture } from './furniture'
+import type { FloorGrid } from './grid'
 import type { Sunlight } from './sunlight'
-
-const BORDER_WIDTH = 0.03
 
 export interface DebugContext {
   scene: Scene
@@ -32,6 +26,7 @@ export interface DebugContext {
   canvas: HTMLCanvasElement
   room: typeof room
   items: Furniture[]
+  grid: FloorGrid
   fov: typeof fov
   sunlight: Sunlight
   /** 값을 바꾼 뒤 장면에 반영하고 다시 그린다 */
@@ -42,23 +37,7 @@ export interface DebugContext {
  * 바닥 맞추기 도구 (?debug).
  * 누르면 바닥의 한 점을 찍고, Shift를 누른 채 누르면 그 점 바로 위의 높이를 잰다.
  */
-export function createDebug({ scene, camera, canvas, room, items, fov, sunlight, apply }: DebugContext) {
-  const grid = new Group()
-  grid.position.y = 0.001
-  const gridLines = new LineSegments(
-    new BufferGeometry(),
-    new LineBasicMaterial({ color: 0x00e0ff, toneMapped: false }),
-  )
-  const border = new Group()
-  const borderMaterial = new MeshBasicMaterial({ color: 0xff7a00, toneMapped: false })
-  // 그림자를 그리고 가구를 놓는 범위
-  const visibleOutline = new LineLoop(
-    new BufferGeometry(),
-    new LineBasicMaterial({ color: 0xff30c0, toneMapped: false }),
-  )
-  grid.add(gridLines, border, visibleOutline)
-  scene.add(grid)
-
+export function createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply }: DebugContext) {
   // 사진에서 잰 값. 되돌리기에 쓴다
   const measuredAreas = floorAreas.map((area) => ({ ...area }))
   const [west, east] = floorAreas
@@ -122,43 +101,6 @@ export function createDebug({ scene, camera, canvas, room, items, fov, sunlight,
     },
   }
 
-  /** 벽 안쪽에만 1m 격자를 그린다. 방의 크기(m)는 카메라 높이에 비례한다. */
-  function updateGrid() {
-    const h = room.cameraHeight
-    const points: number[] = []
-    border.clear()
-    const addBorder = (x0: number, z0: number, x1: number, z1: number) => {
-      const strip = new Mesh(unitPlane, borderMaterial)
-      strip.scale.set(Math.abs(x1 - x0) + BORDER_WIDTH, 1, Math.abs(z1 - z0) + BORDER_WIDTH)
-      strip.position.set((x0 + x1) / 2, 0.001, (z0 + z1) / 2)
-      border.add(strip)
-    }
-    const areas = floorAreas.map((area) => ({
-      minX: area.minX * h,
-      maxX: area.maxX * h,
-      minZ: area.minZ * h,
-      maxZ: area.maxZ * h,
-    }))
-    areas.forEach(({ minX, maxX, minZ, maxZ }, index) => {
-      for (let x = Math.ceil(minX); x <= maxX; x++) points.push(x, 0, minZ, x, 0, maxZ)
-      for (let z = Math.ceil(minZ); z <= maxZ; z++) points.push(minX, 0, z, maxX, 0, z)
-      addBorder(minX, minZ, maxX, minZ)
-      addBorder(minX, maxZ, maxX, maxZ)
-      const next = areas[index + 1]
-      // 구역이 맞닿은 곳은 벽이 꺾인 만큼만 긋는다
-      if (next) addBorder(maxX, minZ, maxX, next.minZ)
-      else addBorder(maxX, minZ, maxX, maxZ)
-      if (index === 0) addBorder(minX, minZ, minX, maxZ)
-    })
-    visibleOutline.geometry.setFromPoints(floorOutline().map((p) => new Vector3(p.x, 0.001, p.y)))
-    visibleOutline.geometry.computeBoundingSphere()
-    gridLines.geometry.dispose()
-    gridLines.geometry = new BufferGeometry()
-    gridLines.geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
-  }
-  const unitPlane = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
-  updateGrid()
-
   const marker = new Mesh(
     new SphereGeometry(0.03),
     new MeshBasicMaterial({ color: 0xffff00, toneMapped: false }),
@@ -185,7 +127,7 @@ export function createDebug({ scene, camera, canvas, room, items, fov, sunlight,
 
   const gui = new GUI({ title: '바닥 맞추기' })
   const applyScale = () => {
-    updateGrid()
+    grid.update()
     apply()
   }
   gui
@@ -206,7 +148,7 @@ export function createDebug({ scene, camera, canvas, room, items, fov, sunlight,
     .listen()
   gui.add(roomSize, 'ratio').name('긴 쪽 : 짧은 쪽').disable().listen()
   gui.add(room, 'rotationDeg', -180, 180, 0.1).name('파노라마 회전 (°)').onChange(apply)
-  gui.add(grid, 'visible').name('1m 격자와 벽 경계').onChange(apply)
+  gui.add(grid, 'visible').name('1m 격자와 벽 경계').onChange(apply).listen()
   gui.add(mirror, 'visible').name('거울 공').onChange(apply)
 
   const wallFolder = gui.addFolder('카메라에서 벽까지 (m)')
