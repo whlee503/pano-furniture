@@ -1,6 +1,5 @@
 import {
   EquirectangularReflectionMapping,
-  Group,
   MathUtils,
   NeutralToneMapping,
   PerspectiveCamera,
@@ -11,9 +10,13 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
-import { chair, fov, initialView, room } from './config'
+import { Arrange } from './arrange'
+import { chair, fov, initialView, room, table } from './config'
+import { Furniture, Table } from './furniture'
 import { LookControls } from './lookControls'
+import { createPanel } from './panel'
 import { Sky } from './sky'
+import { Sunlight } from './sunlight'
 import './style.css'
 
 const assetBase = import.meta.env.BASE_URL
@@ -24,12 +27,15 @@ const renderer = new WebGLRenderer({ canvas, antialias: true })
 renderer.toneMapping = NeutralToneMapping
 renderer.toneMappingExposure = 1
 renderer.outputColorSpace = SRGBColorSpace
+renderer.shadowMap.enabled = true
 
 const scene = new Scene()
 const camera = new PerspectiveCamera(fov.landscapeDeg, 1, 0.05, 100)
 const sky = new Sky()
-const furniture = new Group()
-scene.add(sky, furniture)
+const sunlight = new Sunlight()
+const armchair = new Furniture('의자', chair.placement)
+const items = [armchair, new Table('테이블', table.placement, table.size)]
+scene.add(sky, sunlight, ...items)
 
 let renderRequested = false
 /** 바뀐 것이 있을 때만 다음 프레임에 한 번 그린다. */
@@ -49,8 +55,7 @@ function apply() {
   sky.position.copy(camera.position)
   sky.rotation.y = rotation
   scene.environmentRotation.y = rotation
-  furniture.position.set(chair.x, 0, chair.z)
-  furniture.rotation.y = MathUtils.degToRad(chair.rotationDeg)
+  sunlight.update()
   camera.fov = camera.aspect < 1 ? fov.portraitDeg : fov.landscapeDeg
   camera.updateProjectionMatrix()
   requestRender()
@@ -67,6 +72,13 @@ function resize() {
 
 const controls = new LookControls(camera, canvas, requestRender)
 controls.set(MathUtils.degToRad(initialView.yawDeg), MathUtils.degToRad(initialView.pitchDeg))
+
+const arrange = new Arrange(camera, canvas, items, requestRender)
+scene.add(arrange.outline)
+createPanel(document.querySelector<HTMLElement>('#panel')!, arrange)
+controls.intercept = (event) => arrange.grab(event)
+controls.onTap = () => arrange.select(null)
+
 new ResizeObserver(resize).observe(canvas)
 apply()
 
@@ -103,25 +115,31 @@ async function loadChair() {
   const gltf = await new GLTFLoader().loadAsync(
     `${assetBase}models/modern_arm_chair_01/modern_arm_chair_01_1k.gltf`,
   )
-  furniture.add(gltf.scene)
+  gltf.scene.scale.setScalar(chair.scale)
+  armchair.setModel(gltf.scene)
   requestRender()
 }
 
 const params = new URLSearchParams(location.search)
 if (params.has('debug')) {
   const { createDebug } = await import('./debug')
-  const debug = createDebug({ scene, camera, canvas, room, chair, fov, apply })
-  controls.onTap = (event) => debug.measure(event.clientX, event.clientY, event.shiftKey)
+  const debug = createDebug({ scene, camera, canvas, room, items, fov, sunlight, apply })
+  controls.onTap = (event) => {
+    arrange.select(null)
+    debug.measure(event.clientX, event.clientY, event.shiftKey)
+  }
   apply()
   // 개발 서버에서 콘솔로 값을 확인할 때 쓴다
   if (import.meta.env.DEV) {
-    Object.assign(window, { demo: { scene, camera, renderer, controls, room, chair, fov, apply, debug } })
+    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, fov, sunlight, apply, debug } })
   }
 }
 
 try {
   await Promise.all([loadLighting(), loadBackground(), loadChair()])
-  statusText.hidden = true
+  statusText.textContent = '가구를 끌어서 옮기고, 눌러서 돌려 보세요'
+  // 패널과 겹치지 않게 처음 누를 때 치운다
+  canvas.addEventListener('pointerdown', () => (statusText.hidden = true), { once: true })
 } catch (error) {
   console.error(error)
   statusText.textContent = '불러오지 못했습니다. 새로고침해 주세요.'

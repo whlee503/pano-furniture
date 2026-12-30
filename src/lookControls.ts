@@ -12,6 +12,8 @@ export class LookControls {
   pitch = 0
   /** 끌지 않고 눌렀다 뗐을 때 */
   onTap?: (event: PointerEvent) => void
+  /** true를 돌려주면 이 포인터로는 둘러보지 않는다 */
+  intercept?: (event: PointerEvent) => boolean
 
   private readonly camera: PerspectiveCamera
   private readonly element: HTMLElement
@@ -43,6 +45,7 @@ export class LookControls {
   private handleDown = (event: PointerEvent) => {
     // 두 번째 손가락은 무시한다
     if (this.pointerId !== null || event.button !== 0) return
+    if (this.intercept?.(event)) return
     this.pointerId = event.pointerId
     this.element.setPointerCapture(event.pointerId)
     this.lastX = event.clientX

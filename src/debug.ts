@@ -3,6 +3,7 @@ import {
   Float32BufferAttribute,
   Group,
   LineBasicMaterial,
+  LineLoop,
   LineSegments,
   MathUtils,
   Mesh,
@@ -18,7 +19,10 @@ import {
   type Scene,
 } from 'three'
 import GUI from 'three/addons/libs/lil-gui.module.min.js'
-import { floorAreas, type chair, type fov, type room } from './config'
+import { floorAreas, sun, type fov, type room } from './config'
+import { floorOutline } from './floor'
+import type { Furniture } from './furniture'
+import type { Sunlight } from './sunlight'
 
 const BORDER_WIDTH = 0.03
 
@@ -27,8 +31,9 @@ export interface DebugContext {
   camera: PerspectiveCamera
   canvas: HTMLCanvasElement
   room: typeof room
-  chair: typeof chair
+  items: Furniture[]
   fov: typeof fov
+  sunlight: Sunlight
   /** 값을 바꾼 뒤 장면에 반영하고 다시 그린다 */
   apply: () => void
 }
@@ -37,7 +42,7 @@ export interface DebugContext {
  * 바닥 맞추기 도구 (?debug).
  * 누르면 바닥의 한 점을 찍고, Shift를 누른 채 누르면 그 점 바로 위의 높이를 잰다.
  */
-export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: DebugContext) {
+export function createDebug({ scene, camera, canvas, room, items, fov, sunlight, apply }: DebugContext) {
   const grid = new Group()
   grid.position.y = 0.001
   const gridLines = new LineSegments(
@@ -46,7 +51,12 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
   )
   const border = new Group()
   const borderMaterial = new MeshBasicMaterial({ color: 0xff7a00, toneMapped: false })
-  grid.add(gridLines, border)
+  // 그림자를 그리고 가구를 놓는 범위
+  const visibleOutline = new LineLoop(
+    new BufferGeometry(),
+    new LineBasicMaterial({ color: 0xff30c0, toneMapped: false }),
+  )
+  grid.add(gridLines, border, visibleOutline)
   scene.add(grid)
 
   // 사진에서 잰 값. 되돌리기에 쓴다
@@ -140,6 +150,8 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
       else addBorder(maxX, minZ, maxX, maxZ)
       if (index === 0) addBorder(minX, minZ, minX, maxZ)
     })
+    visibleOutline.geometry.setFromPoints(floorOutline().map((p) => new Vector3(p.x, 0.001, p.y)))
+    visibleOutline.geometry.computeBoundingSphere()
     gridLines.geometry.dispose()
     gridLines.geometry = new BufferGeometry()
     gridLines.geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
@@ -153,6 +165,14 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
   )
   marker.visible = false
   scene.add(marker)
+
+  // 누른 바닥 점에서 해를 향해 긋는 선. 그림자 끝을 누르면 그림자를 만든 물체에 닿아야 한다
+  const sunLine = new LineSegments(
+    new BufferGeometry(),
+    new LineBasicMaterial({ color: 0xffff00, toneMapped: false, depthTest: false }),
+  )
+  sunLine.visible = false
+  scene.add(sunLine)
 
   // 완전한 거울 공. 비친 모습이 배경과 이어지면 환경광의 방향이 맞는 것이다
   const mirror = new Mesh(
@@ -213,6 +233,11 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
   }
   wallFolder.add(wallActions, 'reset').name('벽 위치 되돌리기')
 
+  const sunFolder = gui.addFolder('햇빛')
+  sunFolder.add(sun, 'intensity', 0, 15, 0.1).name('세기').onChange(apply)
+  sunFolder.add(sun, 'shadowRadius', 0, 12, 0.5).name('그림자 흐림').onChange(apply)
+  sunFolder.add(sunLine, 'visible').name('누른 점에서 해 방향').onChange(apply)
+
   // 지금 화면 방향(가로 또는 세로)에 쓰는 값을 바꾼다
   const view = {
     get fov() {
@@ -232,11 +257,6 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
   viewFolder.add(view, 'fov', 15, 90, 1).name('세로 fov (°)').onChange(apply).listen()
   viewFolder.add(view, 'horizontal').name('가로로 환산').disable().listen()
 
-  const chairFolder = gui.addFolder('의자')
-  chairFolder.add(chair, 'x', -5, 5, 0.01).name('x (m)').onChange(apply)
-  chairFolder.add(chair, 'z', -5, 5, 0.01).name('z (m)').onChange(apply)
-  chairFolder.add(chair, 'rotationDeg', -180, 180, 1).name('회전 (°)').onChange(apply)
-
   const output = document.createElement('p')
   output.id = 'measure'
   output.textContent = '바닥을 누르면 위치, Shift+누르면 그 위의 높이'
@@ -250,7 +270,7 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
         `방 ${m(roomSize.length)} x ${m(roomSize.width)}`,
         ...Object.entries(wallNames).map(([key, name]) => `${name} ${m(walls[key as keyof typeof walls])}`),
         `세로 fov ${view.fov}`,
-        `의자 x ${chair.x}, z ${chair.z}, 회전 ${chair.rotationDeg}`,
+        ...items.map(({ label, placement: { x, z, rotationDeg } }) => `${label} x ${m(x)}, z ${m(z)}, 회전 ${rotationDeg.toFixed(0)}`),
       ].join('\n')
       try {
         await navigator.clipboard.writeText(text)
@@ -299,10 +319,14 @@ export function createDebug({ scene, camera, canvas, room, chair, fov, apply }: 
       hasBase = true
       marker.position.copy(base)
       marker.visible = true
+      sunLine.geometry.setFromPoints([
+        base,
+        base.clone().addScaledVector(sunlight.direction, 6),
+      ])
       apply()
     }
     return output.textContent
   }
 
-  return { measure, grid, mirror, marker, gui }
+  return { measure, grid, mirror, marker, sunLine, gui }
 }

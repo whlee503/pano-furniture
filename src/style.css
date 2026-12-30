@@ -37,6 +37,13 @@ body {
   pointer-events: none;
 }
 
+#status {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  word-break: keep-all;
+}
+
 #status[hidden] {
   display: none;
 }
@@ -45,5 +52,47 @@ body {
   left: 12px;
   bottom: 12px;
   transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
+#panel {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px));
+  padding: 10px 16px 12px;
+  border-radius: 12px;
+  background: rgb(20 20 20 / 0.72);
+  color: #fff;
+  font-size: 14px;
+}
+
+#panel[hidden] {
+  display: none;
+}
+
+#panel h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+#panel label {
+  display: grid;
+  grid-template-columns: 64px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+#panel input {
+  width: 100%;
+  margin: 0;
+  accent-color: #fff;
+}
+
+#panel output {
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
