@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python 가상환경과, 배포하지 않는 원본 파노라마 (tools/bake_background.py에 받는 주소가 있다)
+.venv
+__pycache__
+tools/source

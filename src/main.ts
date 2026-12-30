@@ -1,11 +1,13 @@
 import {
   EquirectangularReflectionMapping,
+  LinearFilter,
   MathUtils,
   NeutralToneMapping,
   PerspectiveCamera,
   RepeatWrapping,
   Scene,
   SRGBColorSpace,
+  TextureLoader,
   WebGLRenderer,
   type Texture,
 } from 'three'
@@ -28,6 +30,7 @@ const statusText = document.querySelector<HTMLElement>('#status')!
 
 const renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true })
 renderer.toneMapping = NeutralToneMapping
+// 가구에만 적용된다. 배경 JPG는 노출 1로 미리 톤매핑했다 (sky.ts)
 renderer.toneMappingExposure = 1
 renderer.outputColorSpace = SRGBColorSpace
 renderer.shadowMap.enabled = true
@@ -149,34 +152,23 @@ canvas.addEventListener('webglcontextrestored', () => {
 new ResizeObserver(resize).observe(canvas)
 apply()
 
-let loadFailed = false
-
-async function loadPanorama(resolution: '1k' | '4k', onProgress?: (event: ProgressEvent) => void) {
-  const url = `${assetBase}hdri/brown_photostudio_04_${resolution}.hdr`
-  const texture = await new HDRLoader().loadAsync(url, onProgress)
+async function loadLighting() {
+  const texture = await new HDRLoader().loadAsync(`${assetBase}hdri/brown_photostudio_04_1k.hdr`)
   texture.mapping = EquirectangularReflectionMapping
   // 좌우 끝이 이어지는 이미지라 경계에서 반대쪽 픽셀과 섞는다
   texture.wrapS = RepeatWrapping
-  return texture
-}
-
-async function loadLighting() {
-  const texture = await loadPanorama('1k')
   // 렌더러가 처음 쓸 때 PMREM(거칠기별로 미리 흐린 큐브맵)으로 바꾼다
   environment = texture
-  // 4K가 올 때까지 배경으로도 쓴다
-  if (!sky.visible) sky.setMap(texture)
   apply()
 }
 
 async function loadBackground() {
-  const texture = await loadPanorama('4k', (event) => {
-    // 다른 파일이 실패했으면 오류 문구를 덮지 않는다
-    if (event.lengthComputable && !loadFailed) {
-      const percent = Math.round((event.loaded / event.total) * 100)
-      statusText.textContent = `배경 불러오는 중… ${percent}%`
-    }
-  })
+  const texture = await new TextureLoader().loadAsync(`${assetBase}background/brown_photostudio_04_4k.jpg`)
+  texture.colorSpace = SRGBColorSpace
+  texture.wrapS = RepeatWrapping
+  // 좌우 끝에서 UV가 1에서 0으로 뛰면 밉맵은 가장 흐린 단계를 골라 세로줄이 생긴다
+  texture.generateMipmaps = false
+  texture.minFilter = LinearFilter
   sky.setMap(texture)
   requestRender()
 }
@@ -213,6 +205,5 @@ try {
   canvas.addEventListener('pointerdown', () => (statusText.hidden = true), { once: true })
 } catch (error) {
   console.error(error)
-  loadFailed = true
   statusText.textContent = '불러오지 못했습니다. 새로고침해 주세요.'
 }
