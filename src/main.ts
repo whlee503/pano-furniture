@@ -1,0 +1,128 @@
+import {
+  EquirectangularReflectionMapping,
+  Group,
+  MathUtils,
+  NeutralToneMapping,
+  PerspectiveCamera,
+  RepeatWrapping,
+  Scene,
+  SRGBColorSpace,
+  WebGLRenderer,
+} from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+import { chair, fov, initialView, room } from './config'
+import { LookControls } from './lookControls'
+import { Sky } from './sky'
+import './style.css'
+
+const assetBase = import.meta.env.BASE_URL
+const canvas = document.querySelector<HTMLCanvasElement>('#view')!
+const statusText = document.querySelector<HTMLElement>('#status')!
+
+const renderer = new WebGLRenderer({ canvas, antialias: true })
+renderer.toneMapping = NeutralToneMapping
+renderer.toneMappingExposure = 1
+renderer.outputColorSpace = SRGBColorSpace
+
+const scene = new Scene()
+const camera = new PerspectiveCamera(fov.landscapeDeg, 1, 0.05, 100)
+const sky = new Sky()
+const furniture = new Group()
+scene.add(sky, furniture)
+
+let renderRequested = false
+/** 바뀐 것이 있을 때만 다음 프레임에 한 번 그린다. */
+function requestRender() {
+  if (renderRequested) return
+  renderRequested = true
+  requestAnimationFrame(() => {
+    renderRequested = false
+    renderer.render(scene, camera)
+  })
+}
+
+/** config의 값을 장면에 반영한다. 배경과 환경광은 항상 같은 각도로 돈다. */
+function apply() {
+  const rotation = MathUtils.degToRad(room.rotationDeg)
+  camera.position.set(0, room.cameraHeight, 0)
+  sky.position.copy(camera.position)
+  sky.rotation.y = rotation
+  scene.environmentRotation.y = rotation
+  furniture.position.set(chair.x, 0, chair.z)
+  furniture.rotation.y = MathUtils.degToRad(chair.rotationDeg)
+  camera.fov = camera.aspect < 1 ? fov.portraitDeg : fov.landscapeDeg
+  camera.updateProjectionMatrix()
+  requestRender()
+}
+
+function resize() {
+  const { clientWidth: width, clientHeight: height } = canvas
+  if (width === 0 || height === 0) return
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setSize(width, height, false)
+  camera.aspect = width / height
+  apply()
+}
+
+const controls = new LookControls(camera, canvas, requestRender)
+controls.set(MathUtils.degToRad(initialView.yawDeg), MathUtils.degToRad(initialView.pitchDeg))
+new ResizeObserver(resize).observe(canvas)
+apply()
+
+async function loadPanorama(resolution: '1k' | '4k', onProgress?: (event: ProgressEvent) => void) {
+  const url = `${assetBase}hdri/brown_photostudio_04_${resolution}.hdr`
+  const texture = await new HDRLoader().loadAsync(url, onProgress)
+  texture.mapping = EquirectangularReflectionMapping
+  // 좌우 끝이 이어지는 이미지라 경계에서 반대쪽 픽셀과 섞는다
+  texture.wrapS = RepeatWrapping
+  return texture
+}
+
+async function loadLighting() {
+  const texture = await loadPanorama('1k')
+  // 렌더러가 처음 쓸 때 PMREM(거칠기별로 미리 흐린 큐브맵)으로 바꾼다
+  scene.environment = texture
+  // 4K가 올 때까지 배경으로도 쓴다
+  if (!sky.visible) sky.setMap(texture)
+  requestRender()
+}
+
+async function loadBackground() {
+  const texture = await loadPanorama('4k', (event) => {
+    if (event.lengthComputable) {
+      const percent = Math.round((event.loaded / event.total) * 100)
+      statusText.textContent = `배경 불러오는 중… ${percent}%`
+    }
+  })
+  sky.setMap(texture)
+  requestRender()
+}
+
+async function loadChair() {
+  const gltf = await new GLTFLoader().loadAsync(
+    `${assetBase}models/modern_arm_chair_01/modern_arm_chair_01_1k.gltf`,
+  )
+  furniture.add(gltf.scene)
+  requestRender()
+}
+
+const params = new URLSearchParams(location.search)
+if (params.has('debug')) {
+  const { createDebug } = await import('./debug')
+  const debug = createDebug({ scene, camera, canvas, room, chair, fov, apply })
+  controls.onTap = (event) => debug.measure(event.clientX, event.clientY, event.shiftKey)
+  apply()
+  // 개발 서버에서 콘솔로 값을 확인할 때 쓴다
+  if (import.meta.env.DEV) {
+    Object.assign(window, { demo: { scene, camera, renderer, controls, room, chair, fov, apply, debug } })
+  }
+}
+
+try {
+  await Promise.all([loadLighting(), loadBackground(), loadChair()])
+  statusText.hidden = true
+} catch (error) {
+  console.error(error)
+  statusText.textContent = '불러오지 못했습니다. 새로고침해 주세요.'
+}
