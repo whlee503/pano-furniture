@@ -88,7 +88,7 @@ function apply() {
   sunlight.update()
   camera.fov = camera.aspect < 1 ? fov.portraitDeg : fov.landscapeDeg
   camera.updateProjectionMatrix()
-  fovText.textContent = `세로 시야각 ${camera.fov}°`
+  fovText.textContent = `세로 시야각 ${Math.round(camera.fov)}°`
   gridButton.setAttribute('aria-pressed', String(grid.visible))
   for (const [name, button] of effectButtons) {
     button.setAttribute('aria-pressed', String(effects[name]))
@@ -130,14 +130,26 @@ canvas.addEventListener(
     event.preventDefault()
     if (event.deltaY === 0) return
     const key = camera.aspect < 1 ? 'portraitDeg' : 'landscapeDeg'
-    fov[key] = MathUtils.clamp(fov[key] + Math.sign(event.deltaY) * 2, 20, 90)
+    // 마우스 휠 한 칸이 2도. 트랙패드는 작은 값을 여러 번 보내므로 크기에 비례해 바꾼다
+    const notch = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 100 : 3
+    const step = MathUtils.clamp(event.deltaY / notch, -1, 1) * 2
+    fov[key] = MathUtils.clamp(fov[key] + step, 20, 90)
     apply()
   },
   { passive: false },
 )
 
+// 휴대폰에서 다른 앱에 다녀오면 GPU 자원이 사라질 수 있다. 나머지는 three.js가 다시 올리지만
+// 직접 그려 둔 접촉 그림자 텍스처는 다시 만들어야 하고, 화면도 다시 그려야 한다
+canvas.addEventListener('webglcontextrestored', () => {
+  for (const item of items) item.contact.refresh()
+  apply()
+})
+
 new ResizeObserver(resize).observe(canvas)
 apply()
+
+let loadFailed = false
 
 async function loadPanorama(resolution: '1k' | '4k', onProgress?: (event: ProgressEvent) => void) {
   const url = `${assetBase}hdri/brown_photostudio_04_${resolution}.hdr`
@@ -159,7 +171,8 @@ async function loadLighting() {
 
 async function loadBackground() {
   const texture = await loadPanorama('4k', (event) => {
-    if (event.lengthComputable) {
+    // 다른 파일이 실패했으면 오류 문구를 덮지 않는다
+    if (event.lengthComputable && !loadFailed) {
       const percent = Math.round((event.loaded / event.total) * 100)
       statusText.textContent = `배경 불러오는 중… ${percent}%`
     }
@@ -200,5 +213,6 @@ try {
   canvas.addEventListener('pointerdown', () => (statusText.hidden = true), { once: true })
 } catch (error) {
   console.error(error)
+  loadFailed = true
   statusText.textContent = '불러오지 못했습니다. 새로고침해 주세요.'
 }
