@@ -9,6 +9,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ContactShadow } from './contactShadow'
+import { limitSunlight } from './sunPatch'
 
 export interface Placement {
   x: number
@@ -45,9 +46,14 @@ export class Furniture extends Group {
   }
 
   setModel(model: Object3D) {
+    // 여러 메시가 같은 머티리얼을 쓸 수 있어 한 번씩만 고친다
+    const materials = new Set<MeshStandardMaterial>()
     model.traverse((object) => {
-      if (object instanceof Mesh) object.castShadow = object.receiveShadow = true
+      if (!(object instanceof Mesh)) return
+      object.castShadow = object.receiveShadow = true
+      for (const material of [object.material].flat()) materials.add(material)
     })
+    materials.forEach(limitSunlight)
     this.add(model)
     // 부모에 붙은 채로 재면 위치와 회전이 섞이므로 원점에서 잰다
     const { placement } = this
@@ -91,6 +97,8 @@ export class Table extends Furniture {
     super(label, placement)
     this.size = { ...size }
     const legMaterial = new MeshStandardMaterial({ color: 0x26241f, roughness: 0.5 })
+    limitSunlight(this.top.material)
+    limitSunlight(legMaterial)
     this.legs = Array.from({ length: 4 }, () => new Mesh(undefined, legMaterial))
     for (const mesh of [this.top, ...this.legs]) {
       mesh.castShadow = mesh.receiveShadow = true

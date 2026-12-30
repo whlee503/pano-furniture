@@ -76,29 +76,38 @@ export const visibleFloor = [
 ]
 
 export const chair = {
-  placement: { x: -2.9, z: 0.95, rotationDeg: 100 },
+  placement: { x: 0.68, z: 1.67, rotationDeg: 170 },
   /** 원본은 앉는 면이 0.55m로 높아 사진 속 가구보다 커 보인다. 줄이면 앉는 면 0.48m, 전체 높이 0.88m */
   scale: 0.865,
 }
 
 export const table = {
-  placement: { x: -1.6, z: 0.6, rotationDeg: 90 },
+  placement: { x: 1.91, z: 1.06, rotationDeg: 0 },
   size: { width: 0.9, depth: 0.5, height: 0.42, legThickness: 0.04 },
 }
 
 export const sun = {
-  /** 햇빛에 수직인 면이 받는 빛의 세기 */
-  intensity: 3.4,
-  /** 위를 보는 면이 파노라마에서 받는 빛의 양. HDR을 적분한 값이다 */
-  skyIrradiance: 2.44,
+  /**
+   * 맨 창의 자국 안에서 햇빛에 수직인 면이 받는 빛의 세기. 커튼 뒤의 자국은 평균 0.15배다.
+   * 사진 속 바닥에서 구하면 36이지만 마루에 비친 빛이 섞인 값이다. 비침이 적은 담요에서는
+   * 햇빛이 든 곳이 그늘의 5.4배라 약 20이 된다
+   */
+  intensity: 20,
   /** 그림자 가장자리를 흐리는 폭 (그림자맵 텍셀) */
   shadowRadius: 4,
+  /**
+   * 햇빛이 들지 않는 바닥에 생기는 넓고 연한 그림자. 창으로 들어온 하늘빛이 가려지는 비율.
+   * 사진에서 침대 뒤 바닥의 밝기는 가까운 곳부터 트인 바닥의 0.5~0.8배다
+   */
+  skyShadowStrength: 0.4,
+  /** 그 그림자를 흐리는 반지름 (m). 창이 넓어 가장자리가 뚜렷하지 않다 */
+  skyShadowRadius: 0.2,
 }
 
 /**
  * 접촉 그림자. near는 바닥에 닿은 부분, wide는 떠 있는 면 아래의 넓은 그늘. 길이는 모두 m.
- * 진하기는 고르게 들어오는 환경광이 가려지는 비율에 맞췄다: 90x50cm 상판(밑면 0.38m)의
- * 가운데 아래 약 0.47, 4cm 다리의 바로 옆 약 0.5, 2cm 떨어진 곳 약 0.25.
+ * 고르게 들어오는 환경광이 가려지는 비율에 맞춘 값(near 1.8, wide 0.9)보다 약하게 했다.
+ * sun.skyShadow*의 연한 그림자도 같은 환경광이 가려지는 몫이라 겹치면 너무 어두워진다.
  */
 export const contact = {
   /** 이 높이까지를 그림자로 만든다 */
@@ -108,21 +117,21 @@ export const contact = {
   nearBlur: 0.025,
   wideBlur: 0.12,
   /** 흐린 값에 곱하는 배율. 결과가 가려지는 빛의 비율이 된다 */
-  nearStrength: 1.8,
-  wideStrength: 0.9,
+  nearStrength: 1.4,
+  wideStrength: 0.65,
 }
 
 /** 세로 시야각 (도). 세로 화면에서는 좌우가 너무 좁아지지 않게 더 넓게 잡는다 */
 export const fov = {
-  landscapeDeg: 64,
+  landscapeDeg: 78,
   portraitDeg: 70,
 }
 
 /** 둘러보는 속도. 1이면 화면 가운데에서 잡은 지점이 포인터를 그대로 따라온다 */
 export const lookSpeed = 1.6
 
-/** 처음 바라보는 방향 (도) */
+/** 처음 바라보는 방향 (도). 세로 화면은 좌우가 좁아 의자 쪽을 본다 */
 export const initialView = {
-  yawDeg: 110,
-  pitchDeg: -22,
+  landscape: { yawDeg: 216, pitchDeg: -24 },
+  portrait: { yawDeg: 204, pitchDeg: -26 },
 }

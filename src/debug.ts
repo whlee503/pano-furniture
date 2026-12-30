@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  DoubleSide,
   LineBasicMaterial,
   LineSegments,
   MathUtils,
@@ -7,6 +8,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Plane,
+  PlaneGeometry,
   Raycaster,
   SphereGeometry,
   Vector2,
@@ -22,6 +24,8 @@ import { effectLabels, type EffectName } from './effects'
 import type { Furniture } from './furniture'
 import type { FloorGrid } from './grid'
 import type { Sunlight } from './sunlight'
+import bounds from './sunPatch.json'
+import { sunPatchUniforms } from './sunPatch'
 
 export interface DebugContext {
   scene: Scene
@@ -131,8 +135,27 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
   mirror.visible = false
   scene.add(mirror)
 
+  // 햇빛 자국 텍스처를 바닥에 겹친다. 사진 속 자국과 맞아야 한다. 노랑은 자국, 초록은 빛이 번진 그늘, 빨강은 가려져서 채운 부분
+  const patchOverlay = new Mesh(
+    new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ transparent: true, opacity: 0.6, toneMapped: false, depthTest: false }),
+  )
+  patchOverlay.visible = false
+  scene.add(patchOverlay)
+  const updateOverlay = () => {
+    const h = room.cameraHeight
+    const { minX, maxX, minZ, maxZ } = bounds
+    // 첫 줄이 z가 가장 작은 쪽이라 평면을 뒤집는다
+    patchOverlay.scale.set((maxX - minX) * h, 1, -(maxZ - minZ) * h)
+    patchOverlay.position.set(((minX + maxX) / 2) * h, 0.001, ((minZ + maxZ) / 2) * h)
+    patchOverlay.material.map = sunPatchUniforms.sunPatchMap.value
+    patchOverlay.material.needsUpdate = true
+  }
+  patchOverlay.material.side = DoubleSide
+
   const gui = new GUI({ title: '바닥 맞추기' })
   const applyScale = () => {
+    updateOverlay()
     grid.update()
     apply()
   }
@@ -182,8 +205,11 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
   wallFolder.add(wallActions, 'reset').name('벽 위치 되돌리기')
 
   const sunFolder = gui.addFolder('햇빛')
-  sunFolder.add(sun, 'intensity', 0, 15, 0.1).name('세기').onChange(apply)
+  sunFolder.add(sun, 'intensity', 0, 60, 0.5).name('세기').onChange(apply)
   sunFolder.add(sun, 'shadowRadius', 0, 12, 0.5).name('그림자 흐림').onChange(apply)
+  sunFolder.add(sun, 'skyShadowStrength', 0, 1, 0.01).name('연한 그림자 진하기').onChange(apply)
+  sunFolder.add(sun, 'skyShadowRadius', 0.02, 0.6, 0.01).name('연한 그림자 흐림 (m)').onChange(apply)
+  sunFolder.add(patchOverlay, 'visible').name('바닥에 자국 겹치기').onChange(applyScale)
   sunFolder.add(sunLine, 'visible').name('누른 점에서 해 방향').onChange(apply)
 
   const rebuildContact = () => {
@@ -327,5 +353,5 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
     return output.textContent
   }
 
-  return { measure, grid, mirror, marker, sunLine, gui, measureGpu }
+  return { measure, grid, mirror, marker, sunLine, patchOverlay, updateOverlay, gui, measureGpu }
 }

@@ -14,7 +14,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { Arrange } from './arrange'
-import { chair, fov, initialView, room, table } from './config'
+import { chair, contact, fov, initialView, room, sun, table } from './config'
 import { effectLabels, effects, type EffectName } from './effects'
 import { Furniture, Table } from './furniture'
 import { LookControls } from './lookControls'
@@ -22,6 +22,7 @@ import { FloorGrid } from './grid'
 import { createPanel } from './panel'
 import { Sky } from './sky'
 import { Sunlight } from './sunlight'
+import { sunPatchUniforms } from './sunPatch'
 import './style.css'
 
 const assetBase = import.meta.env.BASE_URL
@@ -109,7 +110,8 @@ function resize() {
 }
 
 const controls = new LookControls(camera, canvas, requestRender)
-controls.set(MathUtils.degToRad(initialView.yawDeg), MathUtils.degToRad(initialView.pitchDeg))
+const view = canvas.clientWidth < canvas.clientHeight ? initialView.portrait : initialView.landscape
+controls.set(MathUtils.degToRad(view.yawDeg), MathUtils.degToRad(view.pitchDeg))
 
 const arrange = new Arrange(camera, canvas, items, requestRender)
 scene.add(arrange.outline)
@@ -173,6 +175,19 @@ async function loadBackground() {
   requestRender()
 }
 
+async function loadSunPatch() {
+  const load = async (name: string) => {
+    const texture = await new TextureLoader().loadAsync(`${assetBase}sun/${name}`)
+    // 이미지의 첫 줄이 z가 가장 작은 쪽이다
+    texture.flipY = false
+    return texture
+  }
+  const [patch, floor] = await Promise.all([load('sun_patch.png'), load('shaded_floor.jpg')])
+  sunPatchUniforms.sunPatchMap.value = patch
+  sunPatchUniforms.shadedFloorMap.value = floor
+  requestRender()
+}
+
 async function loadChair() {
   const gltf = await new GLTFLoader().loadAsync(
     `${assetBase}models/modern_arm_chair_01/modern_arm_chair_01_1k.gltf`,
@@ -194,12 +209,12 @@ if (params.has('debug')) {
   apply()
   // 개발 서버에서 콘솔로 값을 확인할 때 쓴다
   if (import.meta.env.DEV) {
-    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, fov, sunlight, apply, debug } })
+    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, contact, fov, sun, sunlight, apply, debug } })
   }
 }
 
 try {
-  await Promise.all([loadLighting(), loadBackground(), loadChair()])
+  await Promise.all([loadLighting(), loadBackground(), loadSunPatch(), loadChair()])
   statusText.textContent = '가구를 끌어서 옮기고, 눌러서 돌려 보세요'
   // 패널과 겹치지 않게 처음 누를 때 치운다
   canvas.addEventListener('pointerdown', () => (statusText.hidden = true), { once: true })
