@@ -8,6 +8,7 @@ import {
   type Object3D,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { ContactShadow } from './contactShadow'
 
 export interface Placement {
   x: number
@@ -18,6 +19,7 @@ export interface Placement {
 /** 바닥에 놓는 가구 하나. 원점은 바닥 높이에 있다. */
 export class Furniture extends Group {
   readonly label: string
+  readonly contact = new ContactShadow()
   /** 회전하지 않았을 때의 크기 */
   protected readonly bounds = new Box3()
 
@@ -25,6 +27,8 @@ export class Furniture extends Group {
     super()
     this.label = label
     this.placement = placement
+    this.contact.visible = false
+    this.add(this.contact)
   }
 
   get placement(): Placement {
@@ -51,6 +55,7 @@ export class Furniture extends Group {
     this.updateWorldMatrix(true, true)
     this.bounds.setFromObject(model, true)
     this.placement = placement
+    this.contact.setSource(this, this.bounds)
   }
 
   /** 위에서 본 외곽 사각형의 네 꼭짓점 (x, z) */
@@ -115,5 +120,6 @@ export class Table extends Furniture {
 
     this.bounds.min.set(-width / 2, 0, -depth / 2)
     this.bounds.max.set(width / 2, height, depth / 2)
+    this.contact.setSource(this, this.bounds)
   }
 }

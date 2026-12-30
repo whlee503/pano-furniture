@@ -13,9 +13,12 @@ import {
   Vector3,
   type PerspectiveCamera,
   type Scene,
+  type WebGLRenderer,
 } from 'three'
 import GUI from 'three/addons/libs/lil-gui.module.min.js'
-import { floorAreas, sun, type fov, type room } from './config'
+import { runBenchmark, type BenchmarkResult } from './benchmark'
+import { contact, floorAreas, sun, type fov, type room } from './config'
+import { effectLabels, type EffectName } from './effects'
 import type { Furniture } from './furniture'
 import type { FloorGrid } from './grid'
 import type { Sunlight } from './sunlight'
@@ -31,13 +34,16 @@ export interface DebugContext {
   sunlight: Sunlight
   /** 값을 바꾼 뒤 장면에 반영하고 다시 그린다 */
   apply: () => void
+  renderer: WebGLRenderer
+  /** 지금 장면을 바로 그린다 */
+  draw: () => void
 }
 
 /**
  * 바닥 맞추기 도구 (?debug).
  * 누르면 바닥의 한 점을 찍고, Shift를 누른 채 누르면 그 점 바로 위의 높이를 잰다.
  */
-export function createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply }: DebugContext) {
+export function createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply, renderer, draw }: DebugContext) {
   // 사진에서 잰 값. 되돌리기에 쓴다
   const measuredAreas = floorAreas.map((area) => ({ ...area }))
   const [west, east] = floorAreas
@@ -180,6 +186,57 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
   sunFolder.add(sun, 'shadowRadius', 0, 12, 0.5).name('그림자 흐림').onChange(apply)
   sunFolder.add(sunLine, 'visible').name('누른 점에서 해 방향').onChange(apply)
 
+  const rebuildContact = () => {
+    for (const item of items) {
+      item.contact.refresh()
+      item.contact.prepare(renderer)
+    }
+  }
+  const contactFolder = gui.addFolder('접촉 그림자').close()
+  const contactRows = [
+    ['nearStrength', '닿은 곳 진하기', 0, 3, 0.05],
+    ['nearRange', '닿은 곳 높이 (m)', 0.01, 0.3, 0.01],
+    ['nearBlur', '닿은 곳 흐림 (m)', 0.002, 0.05, 0.001],
+    ['wideStrength', '주변 진하기', 0, 1.5, 0.05],
+    ['wideRange', '주변 높이 (m)', 0.1, 1.2, 0.01],
+    ['wideBlur', '주변 흐림 (m)', 0.01, 0.2, 0.005],
+  ] as const
+  for (const [key, name, min, max, step] of contactRows) {
+    contactFolder.add(contact, key, min, max, step).name(name).onChange(() => {
+      rebuildContact()
+      apply()
+    })
+  }
+
+  function describe(result: BenchmarkResult) {
+    const ms = (value: number) => `${value.toFixed(3)}ms`
+    return [
+      `전체 ${ms(result.frame.all)}, 모두 끔 ${ms(result.frame.none)}`,
+      ...(Object.keys(effectLabels) as EffectName[]).map((name) => `${effectLabels[name]} ${ms(result.cost[name])} (${result.spread[name].map((value) => value.toFixed(3)).join('~')})`),
+      `접촉 그림자 다시 만들기 ${ms(result.contactRebuild)}`,
+      `${result.resolution}, ${result.browser}, 중앙값 ${result.rounds}회`,
+      result.gpu,
+    ].join('\n')
+  }
+  async function measureGpu() {
+    output.textContent = 'GPU 시간 재는 중…'
+    try {
+      const result = await runBenchmark({
+        renderer,
+        apply,
+        draw,
+        rebuildContact,
+        onProgress: (text) => (output.textContent = text),
+      })
+      output.textContent = result ? describe(result) : 'GPU 시간: 이 기기에서는 측정 불가'
+      return result
+    } catch (error) {
+      output.textContent = String(error)
+      return null
+    }
+  }
+  gui.add({ measureGpu }, 'measureGpu').name('GPU 시간 재기')
+
   // 지금 화면 방향(가로 또는 세로)에 쓰는 값을 바꾼다
   const view = {
     get fov() {
@@ -270,5 +327,5 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
     return output.textContent
   }
 
-  return { measure, grid, mirror, marker, sunLine, gui }
+  return { measure, grid, mirror, marker, sunLine, gui, measureGpu }
 }

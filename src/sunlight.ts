@@ -1,13 +1,16 @@
 import {
   DirectionalLight,
+  AlwaysStencilFunc,
   Group,
   MathUtils,
   Mesh,
+  ReplaceStencilOp,
   ShadowMaterial,
   ShapeGeometry,
   Vector3,
 } from 'three'
 import { room, sun } from './config'
+import { FLOOR_STENCIL } from './contactShadow'
 import { floorShape } from './floor'
 import light from './light.json'
 
@@ -39,6 +42,12 @@ export class Sunlight extends Group {
     this.add(this.light, this.light.target)
 
     this.material.depthWrite = false
+    // 화면에서 바닥으로 보이는 픽셀을 표시해 접촉 그림자가 그 안에만 그려지게 한다
+    this.material.stencilWrite = true
+    this.material.stencilFunc = AlwaysStencilFunc
+    this.material.stencilRef = FLOOR_STENCIL
+    this.material.stencilZPass = ReplaceStencilOp
+    this.floor.renderOrder = 1
     this.floor.receiveShadow = true
     this.add(this.floor)
   }

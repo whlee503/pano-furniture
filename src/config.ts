@@ -95,6 +95,23 @@ export const sun = {
   shadowRadius: 4,
 }
 
+/**
+ * 접촉 그림자. near는 바닥에 닿은 부분, wide는 떠 있는 면 아래의 넓은 그늘. 길이는 모두 m.
+ * 진하기는 고르게 들어오는 환경광이 가려지는 비율에 맞췄다: 90x50cm 상판(밑면 0.38m)의
+ * 가운데 아래 약 0.47, 4cm 다리의 바로 옆 약 0.5, 2cm 떨어진 곳 약 0.25.
+ */
+export const contact = {
+  /** 이 높이까지를 그림자로 만든다 */
+  nearRange: 0.06,
+  wideRange: 0.9,
+  /** 블러의 표준편차 */
+  nearBlur: 0.025,
+  wideBlur: 0.12,
+  /** 흐린 값에 곱하는 배율. 결과가 가려지는 빛의 비율이 된다 */
+  nearStrength: 1.8,
+  wideStrength: 0.9,
+}
+
 /** 세로 시야각 (도). 세로 화면에서는 좌우가 너무 좁아지지 않게 더 넓게 잡는다 */
 export const fov = {
   landscapeDeg: 64,

@@ -7,11 +7,13 @@ import {
   Scene,
   SRGBColorSpace,
   WebGLRenderer,
+  type Texture,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { Arrange } from './arrange'
 import { chair, fov, initialView, room, table } from './config'
+import { effectLabels, effects, type EffectName } from './effects'
 import { Furniture, Table } from './furniture'
 import { LookControls } from './lookControls'
 import { FloorGrid } from './grid'
@@ -24,7 +26,7 @@ const assetBase = import.meta.env.BASE_URL
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const statusText = document.querySelector<HTMLElement>('#status')!
 
-const renderer = new WebGLRenderer({ canvas, antialias: true })
+const renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true })
 renderer.toneMapping = NeutralToneMapping
 renderer.toneMappingExposure = 1
 renderer.outputColorSpace = SRGBColorSpace
@@ -32,6 +34,17 @@ renderer.shadowMap.enabled = true
 
 const gridButton = document.querySelector<HTMLButtonElement>('#grid')!
 const fovText = document.querySelector<HTMLElement>('#fov')!
+const effectButtons = (Object.keys(effects) as EffectName[]).map((name) => {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = effectLabels[name]
+  button.addEventListener('click', () => {
+    effects[name] = !effects[name]
+    apply()
+  })
+  return [name, button] as const
+})
+gridButton.after(...effectButtons.map(([, button]) => button))
 
 const scene = new Scene()
 const camera = new PerspectiveCamera(fov.landscapeDeg, 1, 0.05, 100)
@@ -43,6 +56,14 @@ const grid = new FloorGrid()
 grid.visible = false
 scene.add(sky, sunlight, grid, ...items)
 
+/** 환경광을 껐다 켤 수 있게 따로 들고 있는다 */
+let environment: Texture | null = null
+
+function draw() {
+  for (const item of items) item.contact.prepare(renderer)
+  renderer.render(scene, camera)
+}
+
 let renderRequested = false
 /** 바뀐 것이 있을 때만 다음 프레임에 한 번 그린다. */
 function requestRender() {
@@ -50,7 +71,7 @@ function requestRender() {
   renderRequested = true
   requestAnimationFrame(() => {
     renderRequested = false
-    renderer.render(scene, camera)
+    draw()
   })
 }
 
@@ -61,11 +82,17 @@ function apply() {
   sky.position.copy(camera.position)
   sky.rotation.y = rotation
   scene.environmentRotation.y = rotation
+  scene.environment = effects.environment ? environment : null
+  sunlight.light.castShadow = effects.sunShadow
+  for (const item of items) item.contact.visible = effects.contactShadow
   sunlight.update()
   camera.fov = camera.aspect < 1 ? fov.portraitDeg : fov.landscapeDeg
   camera.updateProjectionMatrix()
   fovText.textContent = `세로 시야각 ${camera.fov}°`
   gridButton.setAttribute('aria-pressed', String(grid.visible))
+  for (const [name, button] of effectButtons) {
+    button.setAttribute('aria-pressed', String(effects[name]))
+  }
   requestRender()
 }
 
@@ -124,10 +151,10 @@ async function loadPanorama(resolution: '1k' | '4k', onProgress?: (event: Progre
 async function loadLighting() {
   const texture = await loadPanorama('1k')
   // 렌더러가 처음 쓸 때 PMREM(거칠기별로 미리 흐린 큐브맵)으로 바꾼다
-  scene.environment = texture
+  environment = texture
   // 4K가 올 때까지 배경으로도 쓴다
   if (!sky.visible) sky.setMap(texture)
-  requestRender()
+  apply()
 }
 
 async function loadBackground() {
@@ -154,7 +181,7 @@ const params = new URLSearchParams(location.search)
 if (params.has('debug')) {
   const { createDebug } = await import('./debug')
   grid.visible = true
-  const debug = createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply })
+  const debug = createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply, renderer, draw })
   controls.onTap = (event) => {
     arrange.select(null)
     debug.measure(event.clientX, event.clientY, event.shiftKey)

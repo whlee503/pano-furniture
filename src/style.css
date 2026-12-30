@@ -102,9 +102,12 @@ body {
   top: calc(12px + env(safe-area-inset-top));
   left: calc(12px + env(safe-area-inset-left));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 4px 12px 4px 4px;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
   border-radius: 8px;
   background: rgb(0 0 0 / 0.6);
   color: #fff;
@@ -126,4 +129,8 @@ body {
 #toolbar button[aria-pressed='true'] {
   background: #fff;
   color: #1b1b1b;
+}
+
+#fov {
+  padding: 0 8px;
 }
