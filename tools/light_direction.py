@@ -3,9 +3,7 @@
 실행: python tools/light_direction.py   (표준 라이브러리만 사용)
 
 태양이 사진에 직접 찍히지 않았고 가장 밝은 픽셀은 햇빛을 받은 창턱이라, 밝기만으로는
-햇빛 방향을 알 수 없다. 그래서 두 가지를 구한다.
-  1. window: 수평선 위 밝은 영역의 평균 방향. 픽셀이 차지하는 입체각에 비례해 가중한다.
-  2. sun: 창틀 교차점과 바닥에 생긴 그 그림자를 이은 방향. 그림자에는 이 값을 쓴다.
+햇빛 방향을 알 수 없다. 그래서 창틀 교차점과 바닥에 생긴 그 그림자를 이은 방향을 구한다.
 
 방향은 파노라마를 돌리기 전 좌표로 저장한다. 배경을 돌리는 각도로 함께 돌리면 된다.
 """
@@ -74,32 +72,6 @@ def normalize(v):
     return tuple(a / length for a in v)
 
 
-def window_direction(share=0.2):
-    """수평선 위에서 빛의 share만큼을 내는 가장 밝은 픽셀들의 평균 방향."""
-    width, height, rows = read_hdr(HDR)
-    pixels = []
-    for y in range(height // 2):
-        weight = math.cos((0.5 - (y + 0.5) / height) * math.pi)
-        r, g, b, e = rows[y]
-        for x in range(width):
-            if e[x]:
-                value = 0.2126 * r[x] + 0.7152 * g[x] + 0.0722 * b[x]
-                pixels.append((math.ldexp(value, e[x] - 136), weight, x, y))
-    pixels.sort(reverse=True)
-    limit = share * sum(p[0] * p[1] for p in pixels)
-    total = [0.0, 0.0, 0.0]
-    light = 0.0
-    for luminance, weight, x, y in pixels:
-        amount = luminance * weight
-        light += amount
-        direction = pixel_direction(x + 0.5, y + 0.5, width, height)
-        for i in range(3):
-            total[i] += amount * direction[i]
-        if light >= limit:
-            break
-    return normalize(total)
-
-
 def sun_direction():
     """창까지의 거리를 바꿔 가며, 두 교차점의 그림자를 한 방향으로 가장 잘 설명하는 값을 찾는다.
 
@@ -139,14 +111,9 @@ def describe(name, direction):
 
 
 def main():
-    window = window_direction()
     sun = sun_direction()
-    describe("window", window)
     describe("sun", sun)
-    result = {
-        "window": [round(v, 5) for v in window],
-        "sun": [round(v, 5) for v in sun],
-    }
+    result = {"sun": [round(v, 5) for v in sun]}
     OUTPUT.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"저장: {OUTPUT.relative_to(ROOT)}")
 
