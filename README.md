@@ -206,9 +206,11 @@ python -m venv .venv
 
 macOS와 Linux에서는 `.venv/Scripts/python` 대신 `.venv/bin/python`을 씁니다.
 
-## 에셋
+## 에셋과 라이선스
 
 출발점이 된 두 에셋은 모두 [Poly Haven](https://polyhaven.com)의 CC0 에셋입니다.
 
 - HDR 파노라마: [Brown Photostudio 04](https://polyhaven.com/a/brown_photostudio_04)
 - 의자 모델: [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01)
+
+코드는 [MIT 라이선스](LICENSE)로 공개합니다.
