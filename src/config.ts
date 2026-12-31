@@ -145,8 +145,8 @@ export const contact = {
   nearBlur: 0.025,
   wideBlur: 0.12,
   /** 흐린 값에 곱하는 배율. 결과가 가려지는 빛의 비율이 된다 */
-  nearStrength: 1.4,
-  wideStrength: 0.65,
+  nearStrength: 1.05,
+  wideStrength: 0.5,
 }
 
 /** 세로 시야각 (도). 세로 화면에서는 좌우가 너무 좁아지지 않게 더 넓게 잡는다 */
