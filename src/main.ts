@@ -1,4 +1,5 @@
 import {
+  Box3,
   EquirectangularReflectionMapping,
   LinearFilter,
   MathUtils,
@@ -8,6 +9,7 @@ import {
   Scene,
   SRGBColorSpace,
   TextureLoader,
+  Vector3,
   WebGLRenderer,
   type Texture,
 } from 'three'
@@ -20,6 +22,7 @@ import { Furniture, Table } from './furniture'
 import { LookControls } from './lookControls'
 import { FloorGrid } from './grid'
 import { createPanel } from './panel'
+import { probeEnabled, ProbeGrid } from './probes'
 import { Sky } from './sky'
 import { Sunlight } from './sunlight'
 import { sunPatchUniforms } from './sunPatch'
@@ -62,9 +65,11 @@ scene.add(sky, sunlight, grid, ...items)
 
 /** 환경광을 껐다 켤 수 있게 따로 들고 있는다 */
 let environment: Texture | null = null
+let probes: ProbeGrid | null = null
 
 function draw() {
   for (const item of items) item.contact.prepare(renderer)
+  probes?.update(items, sunlight.direction)
   renderer.render(scene, camera)
 }
 
@@ -87,6 +92,7 @@ function apply() {
   sky.rotation.y = rotation
   scene.environmentRotation.y = rotation
   scene.environment = effects.environment ? environment : null
+  probeEnabled.value = effects.probes && probes !== null
   sunlight.light.castShadow = effects.sunShadow
   for (const item of items) item.contact.visible = effects.contactShadow
   sunlight.update()
@@ -164,6 +170,11 @@ async function loadLighting() {
   apply()
 }
 
+async function loadProbes() {
+  probes = await ProbeGrid.load(`${assetBase}probes/`)
+  apply()
+}
+
 async function loadBackground() {
   const texture = await new TextureLoader().loadAsync(`${assetBase}background/brown_photostudio_04_4k.jpg`)
   texture.colorSpace = SRGBColorSpace
@@ -193,6 +204,7 @@ async function loadChair() {
     `${assetBase}models/modern_arm_chair_01/modern_arm_chair_01_1k.gltf`,
   )
   gltf.scene.scale.setScalar(chair.scale)
+  armchair.occluders = chair.occluders.map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max)))
   armchair.setModel(gltf.scene)
   requestRender()
 }
@@ -201,7 +213,7 @@ const params = new URLSearchParams(location.search)
 if (params.has('debug')) {
   const { createDebug } = await import('./debug')
   grid.visible = true
-  const debug = createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply, renderer, draw })
+  const debug = createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, probes: () => probes, apply, renderer, draw })
   controls.onTap = (event) => {
     arrange.select(null)
     debug.measure(event.clientX, event.clientY, event.shiftKey)
@@ -209,12 +221,12 @@ if (params.has('debug')) {
   apply()
   // 개발 서버에서 콘솔로 값을 확인할 때 쓴다
   if (import.meta.env.DEV) {
-    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, contact, fov, sun, sunlight, apply, debug } })
+    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, contact, effects, fov, sun, sunlight, probes: () => probes, apply, debug } })
   }
 }
 
 try {
-  await Promise.all([loadLighting(), loadBackground(), loadSunPatch(), loadChair()])
+  await Promise.all([loadLighting(), loadProbes(), loadBackground(), loadSunPatch(), loadChair()])
   statusText.textContent = '가구를 끌어서 옮기고, 눌러서 돌려 보세요'
   // 패널과 겹치지 않게 처음 누를 때 치운다
   canvas.addEventListener('pointerdown', () => (statusText.hidden = true), { once: true })

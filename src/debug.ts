@@ -23,6 +23,8 @@ import { contact, floorAreas, sun, type fov, type room } from './config'
 import { effectLabels, type EffectName } from './effects'
 import type { Furniture } from './furniture'
 import type { FloorGrid } from './grid'
+import { createProbeDisplay } from './probeBalls'
+import type { ProbeGrid } from './probes'
 import type { Sunlight } from './sunlight'
 import bounds from './sunPatch.json'
 import { sunPatchUniforms } from './sunPatch'
@@ -36,6 +38,8 @@ export interface DebugContext {
   grid: FloorGrid
   fov: typeof fov
   sunlight: Sunlight
+  /** 불러오기 전에는 null */
+  probes: () => ProbeGrid | null
   /** 값을 바꾼 뒤 장면에 반영하고 다시 그린다 */
   apply: () => void
   renderer: WebGLRenderer
@@ -47,7 +51,7 @@ export interface DebugContext {
  * 바닥 맞추기 도구 (?debug).
  * 누르면 바닥의 한 점을 찍고, Shift를 누른 채 누르면 그 점 바로 위의 높이를 잰다.
  */
-export function createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, apply, renderer, draw }: DebugContext) {
+export function createDebug({ scene, camera, canvas, room, items, grid, fov, sunlight, probes, apply, renderer, draw }: DebugContext) {
   // 사진에서 잰 값. 되돌리기에 쓴다
   const measuredAreas = floorAreas.map((area) => ({ ...area }))
   const [west, east] = floorAreas
@@ -179,6 +183,11 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
   gui.add(room, 'rotationDeg', -180, 180, 0.1).name('파노라마 회전 (°)').onChange(apply)
   gui.add(grid, 'visible').name('1m 격자와 벽 경계').onChange(apply).listen()
   gui.add(mirror, 'visible').name('거울 공').onChange(apply)
+
+  const probeDisplay = createProbeDisplay(scene, probes)
+  const probeFolder = gui.addFolder('위치별 간접광')
+  probeFolder.add(probeDisplay, 'grid').name('프로브의 빛 (흰 공)').onChange(apply).listen()
+  probeFolder.add(probeDisplay, 'reference').name('카메라 자리의 빛 (흰 공)').onChange(apply).listen()
 
   const wallFolder = gui.addFolder('카메라에서 벽까지 (m)')
   const wallNames = {
@@ -353,5 +362,5 @@ export function createDebug({ scene, camera, canvas, room, items, grid, fov, sun
     return output.textContent
   }
 
-  return { measure, grid, mirror, marker, sunLine, patchOverlay, updateOverlay, gui, measureGpu }
+  return { measure, grid, mirror, marker, sunLine, patchOverlay, updateOverlay, probeDisplay, gui, measureGpu }
 }

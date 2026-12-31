@@ -1,12 +1,17 @@
 """방 안의 위치마다 다른 간접광을 라이트 프로브로 미리 계산하고, 결과를 수치로 검증한다.
 
 실행: .venv/Scripts/python tools/bake_probes.py
-출력: public/probes/probes.bin, public/probes/probes.json
+출력: public/probes/probes.bin, public/probes/probes.json, public/probes/patch.bin
+준비: tools/bake_sun_patch.py를 먼저 실행해 둔다 (바닥의 햇빛 자국을 읽는다)
 
 파노라마는 카메라 한 자리에서 본 빛이라, 그대로 쓰면 빛이 무한히 먼 곳에서 오는 것과 같아
 방 어디서나 밝기가 같다. 그래서 방을 상자로 보고 파노라마를 벽, 바닥, 천장에 투영한다.
 프로브에서 어느 방향을 보면 상자의 어느 점이 보이는지 찾고, 카메라에서 그 점을 향하는
 방향으로 파노라마를 읽는다. 벽과 바닥이 모든 방향으로 같은 밝기를 낸다고 가정한다.
+
+바닥의 햇빛 자국은 따로 다룬다. 그늘보다 12배쯤 밝아 주변을 비추는 조명과 같은데, 가구를 놓으면
+그 가구가 햇빛을 막아 일부가 꺼지기 때문이다. 프로브는 자국을 그늘 밝기로 바꾼 방에서 구하고,
+자국은 작은 조각으로 나눠 저장한다. 데모는 가구에 가려지지 않은 조각의 빛만 더한다.
 
 저장하는 값은 SH(구면 조화 함수) L2의 방사휘도 계수 9개 x RGB다. 순서와 상수는 three.js
 0.188의 SphericalHarmonics3와 같아서, getIrradianceAt()이나 lightprobes_pars_fragment의
@@ -22,14 +27,16 @@ import re
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from bake_background import load_linear
-from bake_sun_patch import SKY_IRRADIANCE
+from bake_sun_patch import BOUNDS, PATCH_OUTPUT, SHADE_LUMINANCE, SKY_IRRADIANCE, floor_color
 from light_direction import HDR, ROTATION, rotate_y
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "src/config.ts"
 OUTPUT = ROOT / "public/probes/probes.bin"
+PATCH = ROOT / "public/probes/patch.bin"
 METADATA = ROOT / "public/probes/probes.json"
 
 # 카메라 높이에 대한 배수. 사진에서 창 쪽 벽이 천장과 만나는 높이는 3.15~3.19m, 천장 텍스를
@@ -39,6 +46,8 @@ DIRECTIONS = 40000
 SPACING = 0.5
 WALL_MARGIN = 0.2
 HEIGHTS = (0.05, 0.5, 1.0)
+# 햇빛 자국을 나누는 조각의 한 변 (카메라 높이에 대한 배수)
+PATCH_CELL = 0.035
 # 검증에 쓰는 무작위 위치의 수
 SAMPLES = 600
 
@@ -161,6 +170,55 @@ def panorama_irradiance(image, normals):
     return np.stack([np.maximum(directions @ n, 0) @ light for n in normals])
 
 
+def split_sun_patch(image):
+    """바닥의 햇빛 자국을 그늘 밝기로 바꾼 파노라마와, 거기서 뺀 빛을 돌려준다."""
+    height, width = image.shape[:2]
+    x, y = np.meshgrid((np.arange(width) + 0.5) / width, (np.arange(height) + 0.5) / height)
+    longitude, latitude = (x - 0.5) * 2 * math.pi, (0.5 - y) * math.pi
+    local = (np.cos(latitude) * np.cos(longitude), np.sin(latitude), np.cos(latitude) * np.sin(longitude))
+    dx, dy, dz = rotate_y(local, ROTATION)
+    down = np.maximum(-dy, 1e-6)
+    sunlit = np.asarray(Image.open(PATCH_OUTPUT).convert("RGB"), dtype=np.float32)[..., 1] / 255
+    rows, columns = sunlit.shape
+    column = np.floor((dx / down - BOUNDS["minX"]) / (BOUNDS["maxX"] - BOUNDS["minX"]) * columns)
+    row = np.floor((dz / down - BOUNDS["minZ"]) / (BOUNDS["maxZ"] - BOUNDS["minZ"]) * rows)
+    inside = (dy < 0) & (column >= 0) & (column < columns) & (row >= 0) & (row < rows)
+    amount = np.zeros((height, width), dtype=np.float32)
+    amount[inside] = sunlit[row[inside].astype(int), column[inside].astype(int)]
+    shade = np.minimum(SHADE_LUMINANCE / np.maximum(image @ LUMINANCE, 1e-6), 1)
+    extra = image * (amount * (1 - shade))[..., None]
+    return image - extra, extra
+
+
+def patch_cells(extra, height):
+    """햇빛 자국의 조각마다 x, z (m)와, 햇빛 때문에 더 밝은 만큼의 빛 x 넓이 (RGB)."""
+    columns = round((BOUNDS["maxX"] - BOUNDS["minX"]) / PATCH_CELL)
+    rows = round((BOUNDS["maxZ"] - BOUNDS["minZ"]) / PATCH_CELL)
+    x, z = np.meshgrid(
+        BOUNDS["minX"] + (np.arange(columns) + 0.5) * PATCH_CELL,
+        BOUNDS["minZ"] + (np.arange(rows) + 0.5) * PATCH_CELL,
+    )
+    offsets = ((np.arange(4) + 0.5) / 4 - 0.5) * PATCH_CELL
+    light = np.mean([floor_color(extra, x + a, z + b) for a in offsets for b in offsets], axis=0)
+    # 줄을 맞춰 두면 가구의 모서리가 한 줄을 한꺼번에 가려 밝기가 튄다
+    jitter = np.random.default_rng(0).uniform(-0.5, 0.5, (2, *x.shape)) * PATCH_CELL
+    position = np.stack([x + jitter[0], z + jitter[1]], axis=-1) * height
+    cells = np.concatenate([position, light * (PATCH_CELL * height) ** 2], axis=-1).reshape(-1, 5)
+    return cells[light.reshape(-1, 3) @ LUMINANCE > 0.02]
+
+
+def patch_coefficients(cells, positions):
+    """조각들이 각 위치로 보내는 빛의 SH 계수. 가구에 가려진 조각이 없을 때의 값이다."""
+    result = []
+    for position in positions:
+        offset = np.stack([cells[:, 0], np.zeros(len(cells)), cells[:, 1]], axis=-1) - position
+        distance = np.linalg.norm(offset, axis=-1)
+        # 바닥 조각이 차지하는 입체각은 넓이 x cos / 거리^2이고 cos는 높이 / 거리다
+        light = cells[:, 2:] * (position[1] / distance**3)[:, None]
+        result.append(sh_basis(offset / distance[:, None]).T @ light)
+    return np.stack(result)
+
+
 def probe_axes(box, spacing):
     """x, y, z축마다 프로브가 놓이는 좌표. 벽에서 WALL_MARGIN만큼 띄운다."""
     low, high = box
@@ -210,13 +268,15 @@ def main():
     box = room_box(height, areas, CEILING)
     image = load_linear(HDR)
 
-    axes = probe_axes(box, SPACING)
-    positions = grid_positions(axes)
-    coefficients = bake(image, box, camera, positions)
+    shaded, extra = split_sun_patch(image)
 
+    axes = probe_axes(box, SPACING)
+    coefficients = bake(shaded, box, camera, grid_positions(axes))
     stored = coefficients.astype("<f2")
+    cells = patch_cells(extra, height).astype("<f2")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_bytes(stored.tobytes())
+    PATCH.write_bytes(cells.tobytes())
     metadata = {
         "cameraHeight": height,
         "rotationDeg": rotation,
@@ -225,25 +285,34 @@ def main():
         "x": [round(float(v), 4) for v in axes[0]],
         "y": [round(float(v), 4) for v in axes[1]],
         "z": [round(float(v), 4) for v in axes[2]],
+        # 카메라 자리의 계수. 데모의 디버그에서 IBL과 같은지 비교하는 데 쓴다
+        "camera": [round(float(v), 4) for v in bake(image, box, camera, [camera]).ravel()],
         "format": "float16 little-endian, [z][y][x][SH 9][RGB]",
+        "patchFormat": "float16 little-endian, [cell][x, z, RGB radiance * area]",
         "coefficients": "radiance SH L2, world space, three.js SphericalHarmonics3 order",
     }
     METADATA.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8", newline="\n")
     size = " x ".join(f"{b - a:.2f}" for a, b in zip(*box))
     print(f"방 상자 {size}m (x, y, z), 프로브 {' x '.join(str(len(a)) for a in axes)}개")
     print(f"{OUTPUT.relative_to(ROOT)}: {OUTPUT.stat().st_size / 1000:.1f}KB, 계수 최댓값 {np.abs(coefficients).max():.2f}")
+    print(f"{PATCH.relative_to(ROOT)}: {PATCH.stat().st_size / 1000:.1f}KB, 자국 조각 {len(cells)}개")
 
     # 이 아래는 검증. 저장한 float16 값을 다시 읽어 쓴다
-    stored = stored.astype(np.float64)
+    stored, cells = stored.astype(np.float64), cells.astype(np.float64)
+
+    def with_patch(grid_axes, grid, points):
+        return sh_irradiance(interpolate(grid_axes, grid, points) + patch_coefficients(cells, points), normals)
 
     print("\n1. 카메라 위치의 조도/π (휘도)")
     normals = np.array(list(AXES.values()), dtype=float)
     original = panorama_irradiance(image, normals) @ LUMINANCE / math.pi
     projected = DirectIntegral(normals)(image, box, camera, [camera])[0] @ LUMINANCE / math.pi
     restored = sh_irradiance(bake(image, box, camera, [camera]), normals)[0] @ LUMINANCE / math.pi
-    print("  방향   원본 적분   상자 투영   SH 복원")
-    for name, a, b, c in zip(AXES, original, projected, restored):
-        print(f"  {name:<4}  {a:9.4f}  {b:9.4f}  {c:9.4f}")
+    split = bake(shaded, box, camera, [camera]) + patch_coefficients(cells, [camera])
+    split = sh_irradiance(split, normals)[0] @ LUMINANCE / math.pi
+    print("  방향   원본 적분   상자 투영   SH 복원   SH (자국을 나눔)")
+    for name, a, b, c, d in zip(AXES, original, projected, restored, split):
+        print(f"  {name:<4}  {a:9.4f}  {b:9.4f}  {c:9.4f}  {d:9.4f}")
     print(f"  위를 보는 면의 조도 {original[0] * math.pi:.3f} (bake_sun_patch.py는 {SKY_IRRADIANCE})")
 
     random = np.random.default_rng(0)
@@ -259,16 +328,18 @@ def main():
     print(f"  SH 복원과 직접 적분의 차이        {relative_rmse(exact, reference[:60]):.2%}")
     print(f"  방향을 {DIRECTIONS}개에서 두 배로 늘릴 때   {relative_rmse(exact, doubled):.2%}")
 
-    # 햇빛 자국 바로 위의 몇 곳이 RMSE를 좌우해, 60곳만 쓰면 뽑는 위치에 따라 6~31%로 흔들린다.
+    # 햇빛 자국 바로 위의 몇 곳이 RMSE를 좌우해 60곳으로는 뽑는 위치에 따라 값이 흔들린다.
     # 그래서 위치를 늘리고, 위치마다 구한 상대 RMSE의 중앙값과 높이별 값을 함께 본다
     print(f"\n3. 위치에 따른 차이 (무작위 위치 {SAMPLES}곳, 직접 적분 대비 상대 RMSE)")
     fixed = np.broadcast_to(integrate(image, box, camera, [camera]), reference.shape)
     wide_axes = probe_axes(box, 2 * SPACING)
-    wide = bake(image, box, camera, grid_positions(wide_axes))
+    wide = bake(shaded, box, camera, grid_positions(wide_axes))
+    whole_grid = bake(image, box, camera, grid_positions(axes))
     rows = {
         "A 위치와 무관한 IBL": fixed,
-        f"B 프로브, 간격 {SPACING}m": sh_irradiance(interpolate(axes, stored, samples), normals),
-        f"B 프로브, 간격 {2 * SPACING}m": sh_irradiance(interpolate(wide_axes, wide, samples), normals),
+        f"B 프로브 + 자국 조각, 간격 {SPACING}m": with_patch(axes, stored, samples),
+        f"B 프로브 + 자국 조각, 간격 {2 * SPACING}m": with_patch(wide_axes, wide, samples),
+        f"(참고) 자국을 나누지 않은 프로브, 간격 {SPACING}m": sh_irradiance(interpolate(axes, whole_grid, samples), normals),
     }
     y = samples[:, 1]
     bands = [np.ones(SAMPLES, bool), y < 0.25, (y >= 0.25) & (y < 0.5), y >= 0.5]

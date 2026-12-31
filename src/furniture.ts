@@ -5,10 +5,12 @@ import {
   Mesh,
   MeshStandardMaterial,
   Vector2,
+  Vector3,
   type Object3D,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ContactShadow } from './contactShadow'
+import { createCoefficients, useProbes } from './probes'
 import { limitSunlight } from './sunPatch'
 
 export interface Placement {
@@ -23,6 +25,10 @@ export class Furniture extends Group {
   readonly contact = new ContactShadow()
   /** 회전하지 않았을 때의 크기 */
   protected readonly bounds = new Box3()
+  /** 가구가 있는 자리에 들어오는 빛 (SH 계수). 머티리얼들이 유니폼으로 함께 읽는다 */
+  readonly indirect = createCoefficients()
+  /** 햇빛을 가리는 부분을 어림한 상자들. 가구 기준 좌표 */
+  occluders: Box3[] = []
 
   constructor(label: string, placement: Placement) {
     super()
@@ -45,6 +51,18 @@ export class Furniture extends Group {
     this.rotation.y = MathUtils.degToRad(rotationDeg)
   }
 
+  /** 햇빛은 자국 안에서만, 간접광은 가구가 있는 자리의 것을 받게 한다. */
+  protected setupMaterial(material: MeshStandardMaterial) {
+    limitSunlight(material)
+    useProbes(material, this.indirect)
+  }
+
+  /** 가구 중심의 월드 좌표 */
+  getCenter(target: Vector3) {
+    this.updateWorldMatrix(true, false)
+    return this.localToWorld(this.bounds.getCenter(target))
+  }
+
   setModel(model: Object3D) {
     // 여러 메시가 같은 머티리얼을 쓸 수 있어 한 번씩만 고친다
     const materials = new Set<MeshStandardMaterial>()
@@ -53,7 +71,7 @@ export class Furniture extends Group {
       object.castShadow = object.receiveShadow = true
       for (const material of [object.material].flat()) materials.add(material)
     })
-    materials.forEach(limitSunlight)
+    materials.forEach((material) => this.setupMaterial(material))
     this.add(model)
     // 부모에 붙은 채로 재면 위치와 회전이 섞이므로 원점에서 잰다
     const { placement } = this
@@ -97,8 +115,8 @@ export class Table extends Furniture {
     super(label, placement)
     this.size = { ...size }
     const legMaterial = new MeshStandardMaterial({ color: 0x26241f, roughness: 0.5 })
-    limitSunlight(this.top.material)
-    limitSunlight(legMaterial)
+    this.setupMaterial(this.top.material)
+    this.setupMaterial(legMaterial)
     this.legs = Array.from({ length: 4 }, () => new Mesh(undefined, legMaterial))
     for (const mesh of [this.top, ...this.legs]) {
       mesh.castShadow = mesh.receiveShadow = true
@@ -128,6 +146,10 @@ export class Table extends Furniture {
 
     this.bounds.min.set(-width / 2, 0, -depth / 2)
     this.bounds.max.set(width / 2, height, depth / 2)
+    this.occluders = [this.top, ...this.legs].map(({ geometry, position }) => {
+      geometry.computeBoundingBox()
+      return geometry.boundingBox!.clone().translate(position)
+    })
     this.contact.setSource(this, this.bounds)
   }
 }
