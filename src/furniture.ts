@@ -9,9 +9,11 @@ import {
   type Object3D,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { wood } from './config'
 import { ContactShadow } from './contactShadow'
 import { createCoefficients, useProbes } from './probes'
 import { limitSunlight } from './sunPatch'
+import { useWood } from './wood'
 
 export interface Placement {
   x: number
@@ -108,7 +110,7 @@ const TOP_THICKNESS = 0.03
 /** 치수로 만드는 테이블. 상판 하나와 다리 네 개로 이루어진다. */
 export class Table extends Furniture {
   readonly size: TableSize
-  private readonly top = new Mesh(undefined, new MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.55 }))
+  private readonly top = new Mesh(undefined, new MeshStandardMaterial({ color: wood.light, roughness: wood.roughness }))
   private readonly legs: Mesh[]
 
   constructor(label: string, placement: Placement, size: TableSize) {
@@ -116,6 +118,7 @@ export class Table extends Furniture {
     this.size = { ...size }
     const legMaterial = new MeshStandardMaterial({ color: 0x26241f, roughness: 0.5 })
     this.setupMaterial(this.top.material)
+    useWood(this.top.material)
     this.setupMaterial(legMaterial)
     this.legs = Array.from({ length: 4 }, () => new Mesh(undefined, legMaterial))
     for (const mesh of [this.top, ...this.legs]) {

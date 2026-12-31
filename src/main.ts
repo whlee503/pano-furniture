@@ -27,6 +27,7 @@ import { Sky } from './sky'
 import { Sunlight } from './sunlight'
 import { sunPatchUniforms } from './sunPatch'
 import './style.css'
+import { woodUniforms } from './wood'
 
 const assetBase = import.meta.env.BASE_URL
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
@@ -221,7 +222,7 @@ if (params.has('debug')) {
   apply()
   // 개발 서버에서 콘솔로 값을 확인할 때 쓴다
   if (import.meta.env.DEV) {
-    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, contact, effects, fov, sun, sunlight, probes: () => probes, apply, debug } })
+    Object.assign(window, { demo: { scene, camera, renderer, controls, room, items, arrange, contact, effects, fov, sun, sunlight, probes: () => probes, woodUniforms, apply, debug } })
   }
 }
 

@@ -98,6 +98,22 @@ export const table = {
   size: { width: 0.9, depth: 0.5, height: 0.42, legThickness: 0.04 },
 }
 
+/**
+ * 테이블 상판의 나뭇결. 색은 의자의 나무 텍스처에서 잰 값(밝은 부분 #8b6645, 진한 결 #59361f)을
+ * 어둡게 한 것으로, 후보를 화면에서 비교해 골랐다. 길이는 m
+ */
+export const wood = {
+  light: 0x6f4d34,
+  dark: 0x3a2213,
+  roughness: 0.6,
+  boardWidth: 0.12,
+  ringSpacing: 0.009,
+  /** 결의 진하기 */
+  grain: 1,
+  /** 판재마다 밝기가 달라지는 폭 (±) */
+  boardTone: 0.1,
+}
+
 export const sun = {
   /**
    * 맨 창의 자국 안에서 햇빛에 수직인 면이 받는 빛의 세기. 커튼 뒤의 자국은 평균 0.15배다.
