@@ -44,14 +44,20 @@ export function limitSunlight(material: MeshStandardMaterial) {
   patchMaterial(material, 'sunPatch', (shader) => {
     Object.assign(shader.uniforms, sunPatchUniforms)
     const getLight = 'getDirectionalLightInfo( directionalLight, directLight );'
-    const lights = replaceOnce(
+    let lights = replaceOnce(
       ShaderChunk.lights_fragment_begin,
       getLight,
       `${getLight}
       // 뷰 공간의 위치를 월드로 되돌린다
       vec3 worldPoint = ((vec4(geometryPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz;
-      directLight.color *= texture2D(sunPatchMap, sunPatchUv(worldPoint)).r;`,
+      directLight.color *= texture2D(sunPatchMap, sunPatchUv(worldPoint)).r;
+      // 햇빛이 없으면 그림자맵 읽기와 아래의 반사 계산을 건너뛴다
+      directLight.visible = any(greaterThan(directLight.color, vec3(0.0)));`,
     )
+    // 같은 호출이 점광원과 집중광에도 있으므로 방향광의 것만 바꾼다
+    const start = lights.indexOf(getLight)
+    const reflect = 'RE_Direct( directLight,'
+    lights = lights.slice(0, start) + replaceOnce(lights.slice(start), reflect, `if (directLight.visible) ${reflect}`)
     shader.fragmentShader = replaceOnce(shader.fragmentShader, '#include <lights_fragment_begin>', lights)
     shader.fragmentShader = replaceOnce(shader.fragmentShader, '#include <common>', `#include <common>\n${sunPatchGlsl}`)
   })

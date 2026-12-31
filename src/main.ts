@@ -94,9 +94,13 @@ function apply() {
   scene.environmentRotation.y = rotation
   scene.environment = effects.environment ? environment : null
   probeEnabled.value = effects.probes && probes !== null
-  sunlight.light.castShadow = effects.sunShadow
   for (const item of items) item.contact.visible = effects.contactShadow
   sunlight.update()
+  // 직접광은 가구가 받는 햇빛이고, 바닥의 그림자는 따로 켜고 끈다. 그림자맵은 광원이 보여야
+  // 그려지므로 직접광만 끌 때는 세기를 0으로 한다
+  if (!effects.sunlight) sunlight.light.intensity = 0
+  sunlight.light.castShadow = effects.sunShadow
+  sunlight.light.visible = effects.sunlight || effects.sunShadow
   camera.fov = camera.aspect < 1 ? fov.portraitDeg : fov.landscapeDeg
   camera.updateProjectionMatrix()
   fovText.textContent = `세로 시야각 ${Math.round(camera.fov)}°`
