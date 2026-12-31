@@ -33,7 +33,17 @@ const assetBase = import.meta.env.BASE_URL
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const statusText = document.querySelector<HTMLElement>('#status')!
 
-const renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true })
+function createRenderer() {
+  try {
+    return new WebGLRenderer({ canvas, antialias: true, stencil: true })
+  } catch (error) {
+    // 그대로 두면 "불러오는 중"에서 멈춘 것처럼 보인다
+    statusText.textContent = '3D 화면을 열 수 없습니다. WebGL 2를 지원하는 브라우저인지, 하드웨어 가속이 켜져 있는지 확인해 주세요.'
+    throw error
+  }
+}
+
+const renderer = createRenderer()
 renderer.toneMapping = NeutralToneMapping
 // 가구에만 적용된다. 배경 JPG는 노출 1로 미리 톤매핑했다 (sky.ts)
 renderer.toneMappingExposure = 1
