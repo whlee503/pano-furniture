@@ -3,6 +3,8 @@ import {
   EquirectangularReflectionMapping,
   LinearFilter,
   MathUtils,
+  Mesh,
+  MeshStandardMaterial,
   NeutralToneMapping,
   PerspectiveCamera,
   RepeatWrapping,
@@ -219,6 +221,12 @@ async function loadChair() {
     `${assetBase}models/modern_arm_chair_01/modern_arm_chair_01_1k.gltf`,
   )
   gltf.scene.scale.setScalar(chair.scale)
+  // 거칠기 텍스처의 R에 AO가 들어 있지만 glTF에는 연결되어 있지 않다. 간접광에만 곱해진다
+  gltf.scene.traverse((object) => {
+    if (object instanceof Mesh && object.material instanceof MeshStandardMaterial) {
+      object.material.aoMap = object.material.roughnessMap
+    }
+  })
   armchair.occluders = chair.occluders.map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max)))
   armchair.setModel(gltf.scene)
   requestRender()

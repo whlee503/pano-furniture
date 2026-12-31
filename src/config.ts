@@ -134,19 +134,20 @@ export const sun = {
 
 /**
  * 접촉 그림자. near는 바닥에 닿은 부분, wide는 떠 있는 면 아래의 넓은 그늘. 길이는 모두 m.
- * 고르게 들어오는 환경광이 가려지는 비율에 맞춘 값(near 1.8, wide 0.9)보다 약하게 했다.
- * sun.skyShadow*의 연한 그림자도 같은 환경광이 가려지는 몫이라 겹치면 너무 어두워진다.
+ * near는 좁고 진하게 해서 다리가 바닥에 붙어 보이게 한다. wide는 고르게 들어오는 환경광이
+ * 가려지는 비율에 맞춘 값(0.9)보다 약하게 했다. sun.skyShadow*의 연한 그림자도 같은 환경광이
+ * 가려지는 몫이라 겹치면 너무 어두워진다.
  */
 export const contact = {
   /** 이 높이까지를 그림자로 만든다 */
   nearRange: 0.06,
   wideRange: 0.9,
   /** 블러의 표준편차 */
-  nearBlur: 0.025,
+  nearBlur: 0.015,
   wideBlur: 0.12,
   /** 흐린 값에 곱하는 배율. 결과가 가려지는 빛의 비율이 된다 */
-  nearStrength: 1.05,
-  wideStrength: 0.5,
+  nearStrength: 1.8,
+  wideStrength: 0.4,
 }
 
 /** 세로 시야각 (도). 세로 화면에서는 좌우가 너무 좁아지지 않게 더 넓게 잡는다 */
